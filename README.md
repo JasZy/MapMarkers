@@ -2,7 +2,7 @@
 
 A WeiDU mod for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition that adds notes to the area maps, so you can see where things are: exits, quest items, quest enemies, hidden caches, treasure, joinable NPCs, merchants and named characters. Hover a marker on the area map to read it.
 
-Every kind of marker is a separate component, so you pick the ones you want. A marker is never added where the map already has a note close by, whether the game's own or one from another mod.
+Every kind of marker is a separate component, so you pick the ones you want. Markers come in three groups, passages (exits, secret doors), items and creatures, and a marker is never added where the map already has a note of the same group close by, whether the game's own or one from another mod. So an innkeeper next to an exit gets a marker, but an innkeeper gets one marker, not two.
 
 The installer finds everything in the game's own data (areas, scripts, dialogs, stores), so it also marks what other mods add, as long as Map Markers is installed after them.
 
@@ -28,7 +28,7 @@ Install it after mods that add or change areas, quests or NPCs.
 | Secret doors | light gray | "Secret door" |
 | Quest items in containers | violet | "Quest item: Joseph's Greenstone Ring" |
 | Hidden caches: invisible containers you only find by searching | orange | "Hidden cache" |
-| Treasure in the wilderness: containers with items outside towns | orange | "Treasure" |
+| Treasure in the wilderness: containers outside towns with an item worth 50 gold or more (not just coins) | orange | "Treasure" |
 | Quest enemies: hostile creatures that carry a quest item, or whose death a quest checks | red | "Gnoll (carries Perdue's Short Sword)" |
 | Joinable NPCs | dark blue | "Khalid and Jaheira (joinable)" |
 | Merchants, temples and inns | gray | "Bentley Mirrorshade (inn)" |

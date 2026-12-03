@@ -28,8 +28,9 @@ run setup-map_markers.exe. It asks a question for each kind of marker:
   (violet)                      "Quest item: Joseph's Greenstone Ring"
   Hidden caches (orange)        invisible containers you only find by
                                 searching
-  Treasure in the wilderness    containers with items in outdoor areas
-  (orange)                      outside towns
+  Treasure in the wilderness    containers in outdoor areas outside towns
+  (orange)                      that hold something of value: an item
+                                worth 50 gold or more, not just coins
   Quest enemies (red)           "Gnoll (carries Perdue's Short Sword)"
   Joinable NPCs (dark blue)     "Khalid and Jaheira (joinable)"
   Merchants, temples and inns   "Bentley Mirrorshade (inn)"
@@ -37,9 +38,13 @@ run setup-map_markers.exe. It asks a question for each kind of marker:
   Named NPCs (blue)             characters with a name of their own and
                                 something to say
 
-No double markers: a marker is not added where the map already has a note
-close by, whether the game's own or one from another mod. Between the kinds
-of marker, the order above decides which one wins a shared spot.
+No double markers: markers come in three groups, passages (exits, secret
+doors), items (quest items, caches, treasure) and creatures (enemies, NPCs,
+merchants). A marker is not added where the map already has a note of the
+same group close by; the game's own labels and notes from other mods count
+as passages unless their color says otherwise. So an innkeeper standing next
+to an exit gets a marker, but an innkeeper gets one marker, not two. Within
+a group, the order above decides which one wins a shared spot.
 
 
 Please note

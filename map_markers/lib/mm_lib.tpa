@@ -102,8 +102,33 @@ DEFINE_PATCH_FUNCTION mm_store_kind STR_VAR dlg = ~~ RET kind BEGIN
   END
 END
 
-// Add a map note, unless a note is already close by (any text), or a note
-// with the same text is a little further away.
+// Markers come in three groups: 1 passages (exits, secret doors), 2 items
+// (quest items, caches, treasure), 3 creatures (enemies, NPCs, merchants).
+// A note only crowds out notes of its own group: an exit and an innkeeper
+// standing next to it both get a marker; one NPC gets one marker, not a
+// "(inn)" one and a named one.
+// The group of a new marker, from its color.
+DEFINE_PATCH_FUNCTION mm_color_group STR_VAR color = ~~ RET group BEGIN
+  SET group = 1
+  PATCH_IF (~%color%~ STRING_EQUAL ~violet~) OR (~%color%~ STRING_EQUAL ~orange~) BEGIN SET group = 2 END
+  PATCH_IF (~%color%~ STRING_EQUAL ~red~) OR (~%color%~ STRING_EQUAL ~blue~) OR
+           (~%color%~ STRING_EQUAL ~darkblue~) OR (~%color%~ STRING_EQUAL ~gray~) BEGIN SET group = 3 END
+END
+// The group of a note already in the area, from its color (0 gray, 1 violet,
+// 2 green, 3 orange, 4 red, 5 blue, 6 dark blue, 7 light gray) and text.
+// Gray is both a merchant marker and the game's own labels ("Candlekeep
+// Inn", at a building's door): those count as passages.
+DEFINE_PATCH_FUNCTION mm_note_group INT_VAR col = 0 STR_VAR t = ~~ RET group BEGIN
+  SET group = 1
+  PATCH_IF col = 1 OR col = 3 BEGIN SET group = 2 END
+  PATCH_IF col = 4 OR col = 5 OR col = 6 BEGIN SET group = 3 END
+  PATCH_IF col = 0 AND (~%t%~ STRING_MATCHES_REGEXP ~^.* (\(shop\|tavern\|inn\|temple\))$~) = 0 BEGIN
+    SET group = 3
+  END
+END
+
+// Add a map note, unless a note of the same group is already close by (any
+// text), or a note with the same text is a little further away.
 // sametext = 0: don't apply the same-text rule (generic texts like "Entrance").
 // mine_from: notes from this index on were added by the current component,
 // and don't block (two exits side by side lead to different places).
@@ -115,6 +140,7 @@ BEGIN
   READ_LONG 0xc8 ncnt
   SET skip = 0
   SPRINT why ~~
+  LPF mm_color_group STR_VAR color RET mygroup = group END
   // an area left alone (BG2's tutorial)
   PATCH_IF STRING_LENGTH ~%mm_skip%~ > 0 BEGIN
     PATCH_IF (~%SOURCE_RES%~ STRING_MATCHES_REGEXP ~%mm_skip%~) = 0 BEGIN
@@ -128,12 +154,14 @@ BEGIN
     READ_SHORT (n + 2) ny
     READ_LONG (n + 4) sr
     READ_SHORT (n + 8) loc
+    READ_SHORT (n + 0x0a) col
     SET dx = nx - x
     SET dy = ny - y
     SET d2 = dx * dx + dy * dy
     SPRINT t ~~
     PATCH_IF loc = 1 AND sr >= 0 BEGIN GET_STRREF sr t END
-    PATCH_IF d2 <= mm_near * mm_near BEGIN
+    LPF mm_note_group INT_VAR col STR_VAR t RET group END
+    PATCH_IF d2 <= mm_near * mm_near AND group = mygroup BEGIN
       SET skip = 1
       SPRINT why ~near "%t%"~
     END ELSE PATCH_IF sametext AND d2 <= mm_same * mm_same AND (~%t%~ STRING_EQUAL_CASE ~%text%~) BEGIN
@@ -292,9 +320,26 @@ DEFINE_PATCH_FUNCTION mm_secret_doors BEGIN
   END
 END
 
+// Is the item worth a treasure marker: not gold, and worth mm_treasure_min
+// gold pieces or more (a potion, a gem, a magic weapon; not a spear or a book).
+DEFINE_PATCH_FUNCTION mm_is_valuable STR_VAR itm = ~~ RET valuable BEGIN
+  SET valuable = 0
+  PATCH_IF STRING_LENGTH ~%itm%~ > 0 AND FILE_EXISTS_IN_GAME ~%itm%.itm~ BEGIN
+    INNER_PATCH_FILE ~%itm%.itm~ BEGIN
+      READ_ASCII 0 sig (4)
+      PATCH_IF ~%sig%~ STRING_EQUAL ~ITM ~ BEGIN
+        READ_SHORT 0x1c cat   // 33 = gold pieces
+        READ_LONG 0x34 price
+        PATCH_IF cat != 33 AND price >= mm_treasure_min BEGIN SET valuable = 1 END
+      END
+    END
+  END
+END
+
 // --- Containers -----------------------------------------------------------------
 // mode 1: holds a quest item; 2: invisible cache with items;
-// 3: any container with items in an outdoor area that is not a city.
+// 3: a container with something of value (not just gold) in an outdoor area
+// that is not a city.
 DEFINE_PATCH_FUNCTION mm_containers INT_VAR mode = 0 BEGIN
   READ_SHORT 0x48 st
   READ_LONG 0x70 cofs
@@ -326,8 +371,15 @@ DEFINE_PATCH_FUNCTION mm_containers INT_VAR mode = 0 BEGIN
         SPRINT color ~orange~
       END
       PATCH_IF mode = 3 AND (st BAND 1) AND NOT (st BAND 8) BEGIN
-        SPRINT text ~Treasure~
-        SPRINT color ~orange~
+        SET valuable = 0
+        FOR (j = 0; j < ic AND NOT valuable; ++j) BEGIN
+          READ_ASCII (iofs + (fi + j) * 0x14) ir (8) NULL
+          LPF mm_is_valuable STR_VAR itm = EVAL ~%ir%~ RET valuable END
+        END
+        PATCH_IF valuable BEGIN
+          SPRINT text ~Treasure~
+          SPRINT color ~orange~
+        END
       END
     END
     PATCH_IF STRING_LENGTH ~%text%~ > 0 BEGIN

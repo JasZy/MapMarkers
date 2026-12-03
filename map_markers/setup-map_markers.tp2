@@ -4,8 +4,10 @@ VERSION ~0.2~
 README ~map_markers/readme-map_markers.txt~
 
 // Map Markers: adds area map notes for exits, quest items and enemies,
-// treasure and NPCs. Every component reads the notes already in an area and
-// skips a spot that already has one close by, so the install order (the order
+// treasure and NPCs. Markers come in three groups: passages (exits, secret
+// doors, and the game's own labels), items and creatures. Every component
+// reads the notes already in an area and skips a spot that already has a note
+// of the same group close by, so within a group the install order (the order
 // below) decides which marker wins a shared spot.
 
 ALWAYS
@@ -14,9 +16,10 @@ ALWAYS
   // and the areas of the Enhanced Edition characters' quests (OH).
   // A test on a few areas: ~AR230[0-4]\|AR3300~
   OUTER_SPRINT mm_areas ~AR[0-9][0-9][0-9][0-9]\|OH[0-9A-Z]+~
-  OUTER_SET mm_near = 150   // skip a marker when any note is this close (pixels)
+  OUTER_SET mm_near = 150   // skip a marker when a note of its group is this close (pixels)
   OUTER_SET mm_same = 600   // skip a marker when a note with the same text is this close
-  OUTER_SET mm_debug = 0    // 1: list every marker added or skipped in the install log
+  OUTER_SET mm_treasure_min = 50  // a "Treasure" container holds an item (not gold) worth this much
+  OUTER_SET mm_debug = 0   // 1: list every marker added or skipped in the install log
   // Areas to leave alone (a regexp): BG2's tutorial, a copy of Irenicus's
   // dungeon with its own Imoen, Jaheira and Minsc.
   OUTER_SPRINT mm_skip ~~
@@ -86,7 +89,7 @@ COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
   LPF mm_containers INT_VAR mode = 2 END
 BUT_ONLY
 
-BEGIN ~Treasure in the wilderness (orange): containers with items in outdoor areas outside towns~
+BEGIN ~Treasure in the wilderness (orange): containers in outdoor areas outside towns with an item worth 50 gold or more, not just coins~
 DESIGNATED 40
 REQUIRE_PREDICATE GAME_IS ~bgee bg2ee~ ~This mod is made for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition.~
 COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
