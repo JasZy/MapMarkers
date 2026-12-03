@@ -1,0 +1,77 @@
+Map Markers 0.2
+===============
+
+For Baldur's Gate: Enhanced Edition.
+
+Map Markers adds notes to the area maps, so you can see where things are:
+exits, quest items, quest enemies, hidden caches, treasure, joinable NPCs,
+merchants and named characters. Hover a marker on the area map to read it.
+
+Every kind of marker is a separate question in the installer, so you choose
+which ones you want.
+
+
+Installing
+----------
+
+Put the map_markers folder and setup-map_markers.exe in your game folder and
+run setup-map_markers.exe. It asks a question for each kind of marker:
+
+  Exits (green)                 every door, stair and cave entrance to
+                                another area, named after where it leads:
+                                "Friendly Arm Inn", "Exit to Beregost",
+                                "Stairs up", "Down a level",
+                                "Secret door: To Entrance to Dungeon"
+  Secret doors (light gray)
+  Quest items in containers     an item a quest asks for:
+  (violet)                      "Quest item: Joseph's Greenstone Ring"
+  Hidden caches (orange)        invisible containers you only find by
+                                searching
+  Treasure in the wilderness    containers with items in outdoor areas
+  (orange)                      outside towns
+  Quest enemies (red)           "Gnoll (carries Perdue's Short Sword)"
+  Joinable NPCs (dark blue)     "Khalid and Jaheira (joinable)"
+  Merchants, temples and inns   "Bentley Mirrorshade (inn)"
+  (gray)
+  Named NPCs (blue)             characters with a name of their own and
+                                something to say
+
+No double markers: a marker is not added where the map already has a note
+close by, whether the game's own or one from another mod. Between the kinds
+of marker, the order above decides which one wins a shared spot.
+
+
+Please note
+-----------
+
+* NPCs and creatures: a marker shows where they start. They walk around, so
+  you may find them somewhere else. And some characters only appear later in
+  the story (Elminster, for example), but their marker is there from the
+  start of the game.
+
+* Saved games: a save keeps its own copy of every area you have already
+  visited, and that copy does not get the new markers. Areas you have not
+  been to yet show them. A new game shows them everywhere.
+
+* Other mods: the installer reads the game as it is when you install, so
+  install Map Markers after mods that add or change areas, quests or NPCs.
+
+* Quest items and enemies are found from the dialogs: an item counts when a
+  dialog asks the party for it or takes it, unless a store sells it or it
+  turns up in more than three places (wolf pelts, bandit scalps).
+
+
+Settings
+--------
+
+The top of map_markers/setup-map_markers.tp2 has a few settings: how close
+two notes may be, names for areas the game data cannot name (the city districts
+and the sewers),
+and names that are a job rather than a person ("Town Crier"), which get no
+Named NPC marker.
+
+
+Uninstalling
+------------
+
+Run setup-map_markers.exe again and choose to uninstall.

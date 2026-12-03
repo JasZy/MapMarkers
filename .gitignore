@@ -1,0 +1,10 @@
+### Windows
+Thumbs.db
+[Dd]esktop.ini
+*.lnk
+
+# WeiDU backups when testing in a game folder
+map_markers/backup/
+
+# Release zips
+release/

@@ -1,0 +1,471 @@
+// Map note colors: gray violet green orange red blue darkblue lightgray
+
+// Strip trailing spaces ("Gnoll " -> "Gnoll").
+DEFINE_PATCH_FUNCTION mm_trim STR_VAR s = ~~ RET s BEGIN
+  INNER_PATCH_SAVE s ~%s%~ BEGIN
+    REPLACE_TEXTUALLY ~^ +~ ~~
+    REPLACE_TEXTUALLY ~ +$~ ~~
+  END
+END
+
+// Is the item a quest item, and its name. A quest item is one a dialog asks the
+// party for or takes (or one flagged critical), unless a store sells it (an
+// antidote) or it turns up in more than 3 places (pelts, scalps, wyvern heads).
+DEFINE_PATCH_FUNCTION mm_item_info STR_VAR itm = ~~ RET iscrit iname BEGIN
+  SET iscrit = 0
+  SPRINT iname ~~
+  TO_UPPER itm
+  PATCH_IF VARIABLE_IS_SET $mm_qitem(~%itm%~) BEGIN SET iscrit = 1 END
+  PATCH_IF STRING_LENGTH ~%itm%~ > 0 AND FILE_EXISTS_IN_GAME ~%itm%.itm~ BEGIN
+    INNER_PATCH_FILE ~%itm%.itm~ BEGIN
+      READ_ASCII 0 sig (4)
+      PATCH_IF ~%sig%~ STRING_EQUAL ~ITM ~ BEGIN
+        READ_LONG 0x18 fl
+        PATCH_IF (fl BAND 1) BEGIN SET iscrit = 1 END
+        READ_LONG 0x0c sr
+        PATCH_IF sr <= 0 BEGIN READ_LONG 0x08 sr END
+        PATCH_IF sr > 0 BEGIN GET_STRREF sr iname END
+      END
+    END
+  END
+  PATCH_IF VARIABLE_IS_SET $mm_stocked(~%itm%~) BEGIN SET iscrit = 0 END
+  PATCH_IF VARIABLE_IS_SET $mm_iuse(~%itm%~) BEGIN
+    PATCH_IF $mm_iuse(~%itm%~) > 3 BEGIN SET iscrit = 0 END
+  END
+  LPF mm_trim STR_VAR s = EVAL ~%iname%~ RET iname = s END
+END
+
+// The first quest item in a list of item names ("SW1H17 HALB01 ").
+DEFINE_PATCH_FUNCTION mm_first_quest_item STR_VAR items = ~~ RET crit BEGIN
+  SPRINT crit ~~
+  SPRINT rest ~%items%~
+  WHILE STRING_LENGTH ~%rest%~ > 0 AND STRING_LENGTH ~%crit%~ = 0 BEGIN
+    INNER_PATCH_SAVE first ~%rest%~ BEGIN REPLACE_TEXTUALLY ~^\([^ ]*\) .*$~ ~\1~ END
+    INNER_PATCH_SAVE rest ~%rest%~ BEGIN REPLACE_TEXTUALLY ~^[^ ]* ~ ~~ END
+    LPF mm_item_info STR_VAR itm = EVAL ~%first%~ RET iscrit iname END
+    PATCH_IF iscrit BEGIN SPRINT crit ~%iname%~ END
+  END
+END
+
+// Name, allegiance, death variable, dialog and items of a creature.
+DEFINE_PATCH_FUNCTION mm_read_cre STR_VAR cre = ~~ RET name ea dv dlg items BEGIN
+  SPRINT name ~~
+  SET ea = 0
+  SPRINT dv ~~
+  SPRINT dlg ~~
+  SPRINT items ~~
+  INNER_PATCH_FILE ~%cre%.cre~ BEGIN
+    READ_ASCII 0 sig (4)
+    PATCH_IF ~%sig%~ STRING_EQUAL ~CRE ~ BEGIN
+      READ_LONG 0x08 sr
+      PATCH_IF sr > 0 BEGIN GET_STRREF sr name END
+      READ_BYTE 0x270 ea
+      READ_ASCII 0x280 dv (32) NULL
+      TO_UPPER dv
+      READ_ASCII 0x2cc dlg (8) NULL
+      TO_UPPER dlg
+      PATCH_IF ~%dlg%~ STRING_EQUAL ~NONE~ BEGIN SPRINT dlg ~~ END
+      READ_LONG 0x2bc io
+      READ_LONG 0x2c0 ic
+      FOR (j = 0; j < ic; ++j) BEGIN
+        READ_ASCII (io + j * 0x14) ir (8) NULL
+        TO_UPPER ir
+        PATCH_IF STRING_LENGTH ~%ir%~ > 0 BEGIN SPRINT items ~%items%%ir% ~ END
+      END
+    END
+  END
+  LPF mm_trim STR_VAR s = EVAL ~%name%~ RET name = s END
+END
+
+// What kind of store the dialog opens: shop, tavern, inn, temple, or nothing.
+DEFINE_PATCH_FUNCTION mm_store_kind STR_VAR dlg = ~~ RET kind BEGIN
+  SPRINT kind ~~
+  PATCH_IF STRING_LENGTH ~%dlg%~ > 0 AND FILE_EXISTS_IN_GAME ~%dlg%.dlg~ BEGIN
+    INNER_PATCH_FILE ~%dlg%.dlg~ BEGIN
+      SET p = INDEX_BUFFER (CASE_INSENSITIVE EXACT_MATCH ~StartStore("~)
+      PATCH_IF p >= 0 BEGIN
+        READ_ASCII (p + 12) sto (8)
+        INNER_PATCH_SAVE sto ~%sto%~ BEGIN
+          REPLACE_TEXTUALLY ~".*$~ ~~
+        END
+        SPRINT kind ~shop~
+        PATCH_IF FILE_EXISTS_IN_GAME ~%sto%.sto~ BEGIN
+          INNER_PATCH_FILE ~%sto%.sto~ BEGIN
+            READ_LONG 0x08 st
+            PATCH_IF st = 1 BEGIN SPRINT kind ~tavern~ END
+            PATCH_IF st = 2 BEGIN SPRINT kind ~inn~ END
+            PATCH_IF st = 3 BEGIN SPRINT kind ~temple~ END
+          END
+        END
+      END
+    END
+  END
+END
+
+// Add a map note, unless a note is already close by (any text), or a note
+// with the same text is a little further away.
+// sametext = 0: don't apply the same-text rule (generic texts like "Entrance").
+// mine_from: notes from this index on were added by the current component,
+// and don't block (two exits side by side lead to different places).
+DEFINE_PATCH_FUNCTION mm_add_note
+  INT_VAR x = 0 y = 0 sametext = 1 mine_from = 99999
+  STR_VAR color = ~green~ text = ~~ info = ~~
+BEGIN
+  READ_LONG 0xc4 nofs
+  READ_LONG 0xc8 ncnt
+  SET skip = 0
+  SPRINT why ~~
+  FOR (k = 0; k < ncnt AND k < mine_from AND skip = 0; ++k) BEGIN
+    SET n = nofs + k * 0x34
+    READ_SHORT n nx
+    READ_SHORT (n + 2) ny
+    READ_LONG (n + 4) sr
+    READ_SHORT (n + 8) loc
+    SET dx = nx - x
+    SET dy = ny - y
+    SET d2 = dx * dx + dy * dy
+    SPRINT t ~~
+    PATCH_IF loc = 1 AND sr >= 0 BEGIN GET_STRREF sr t END
+    PATCH_IF d2 <= mm_near * mm_near BEGIN
+      SET skip = 1
+      SPRINT why ~near "%t%"~
+    END ELSE PATCH_IF sametext AND d2 <= mm_same * mm_same AND (~%t%~ STRING_EQUAL_CASE ~%text%~) BEGIN
+      SET skip = 1
+      SPRINT why ~same text nearby~
+    END
+  END
+  PATCH_IF skip BEGIN
+    PATCH_IF mm_debug BEGIN PATCH_PRINT ~MM skip %SOURCE_RES% %x%,%y% "%text%" %info% (%why%)~ END
+  END ELSE BEGIN
+    ADD_MAP_NOTE (x) (y) ~%color%~ ~%text%~
+    PATCH_IF mm_debug BEGIN PATCH_PRINT ~MM add  %SOURCE_RES% %x%,%y% %color% "%text%" %info%~ END
+  END
+END
+
+// "AR2302" -> 2302
+DEFINE_PATCH_FUNCTION mm_area_num STR_VAR a = ~~ RET num BEGIN
+  INNER_PATCH_SAVE d ~%a%~ BEGIN
+    REPLACE_TEXTUALLY ~^[^0-9]*~ ~~
+    REPLACE_TEXTUALLY ~^0+~ ~~
+  END
+  PATCH_IF STRING_LENGTH ~%d%~ = 0 BEGIN SPRINT d ~0~ END
+  SET num = %d%
+END
+
+// --- Exits ---------------------------------------------------------------------
+DEFINE_PATCH_FUNCTION mm_exits BEGIN
+  SPRINT ar ~%SOURCE_RES%~
+  TO_UPPER ar
+  LPF mm_area_num STR_VAR a = EVAL ~%ar%~ RET srcnum = num END
+  READ_SHORT 0x48 st
+  READ_LONG 0xc8 first_mine
+  SET ned = 0
+  SPRINT srcbn ~~
+  PATCH_IF VARIABLE_IS_SET $mm_bname(~%ar%~) BEGIN SPRINT srcbn $mm_bname(~%ar%~) END
+  READ_LONG 0x5c rofs
+  READ_SHORT 0x5a rcnt
+  FOR (i = 0; i < rcnt; ++i) BEGIN
+    SET e = rofs + i * 0xc4
+    READ_SHORT (e + 0x20) ty
+    READ_LONG (e + 0x60) fl
+    READ_ASCII (e + 0x38) dst (8) NULL
+    TO_UPPER dst
+    // type 2 = travel; an empty destination is the world map edge; 0x100 = deactivated
+    PATCH_IF ty = 2 AND STRING_LENGTH ~%dst%~ > 0 AND NOT (~%dst%~ STRING_EQUAL ~%ar%~)
+             AND NOT (fl BAND 0x100) BEGIN
+      READ_ASCII e nm (32) NULL
+      READ_SHORT (e + 0x22) x1 READ_SHORT (e + 0x24) y1
+      READ_SHORT (e + 0x26) x2 READ_SHORT (e + 0x28) y2
+      SET cx = (x1 + x2) / 2
+      SET cy = (y1 + y2) / 2
+      SET dt = 1
+      PATCH_IF VARIABLE_IS_SET $mm_type(~%dst%~) BEGIN SET dt = $mm_type(~%dst%~) END
+      SPRINT wn ~~
+      SPRINT bn ~~
+      PATCH_IF VARIABLE_IS_SET $mm_wname(~%dst%~) BEGIN SPRINT wn $mm_wname(~%dst%~) END
+      // a name from the settings (the city districts) wins
+      PATCH_IF VARIABLE_IS_SET $mm_fixname(~%dst%~) BEGIN SPRINT wn $mm_fixname(~%dst%~) END
+      PATCH_IF VARIABLE_IS_SET $mm_bname(~%dst%~) BEGIN SPRINT bn $mm_bname(~%dst%~) END
+      LPF mm_area_num STR_VAR a = EVAL ~%dst%~ RET dstnum = num END
+      SET generic = 1
+      PATCH_IF (dt BAND 1) BEGIN
+        // to an outdoor area
+        PATCH_IF STRING_LENGTH ~%wn%~ > 0 BEGIN
+          SET generic = 0
+          PATCH_IF (st BAND 1) BEGIN SPRINT text ~To %wn%~ END ELSE BEGIN SPRINT text ~Exit to %wn%~ END
+        END ELSE BEGIN
+          PATCH_IF (st BAND 1) BEGIN SPRINT text ~To another area~ END ELSE BEGIN SPRINT text ~Exit~ END
+        END
+      END ELSE PATCH_IF (~%nm%~ STRING_CONTAINS_REGEXP ~[Ss][Tt][Aa][Ii][Rr]~) = 0 BEGIN
+        // stairs: a higher area number is upstairs in a building, deeper in a dungeon
+        PATCH_IF ((dstnum > srcnum) AND NOT (dt BAND 0x20)) OR ((dstnum < srcnum) AND (dt BAND 0x20)) BEGIN
+          SPRINT text ~Stairs up~
+        END ELSE BEGIN
+          SPRINT text ~Stairs down~
+        END
+      END ELSE PATCH_IF NOT (st BAND 1) AND (dt BAND 0x20) AND
+                        (STRING_LENGTH ~%bn%~ = 0 OR (~%bn%~ STRING_EQUAL ~%srcbn%~)) BEGIN
+        // within a dungeon
+        PATCH_IF dstnum > srcnum BEGIN SPRINT text ~Down a level~ END ELSE BEGIN SPRINT text ~Up a level~ END
+      END ELSE PATCH_IF NOT (st BAND 1) AND STRING_LENGTH ~%bn%~ > 0 AND (~%bn%~ STRING_EQUAL ~%srcbn%~) BEGIN
+        // another part of the same building
+        SPRINT text ~Passage~
+      END ELSE PATCH_IF STRING_LENGTH ~%bn%~ > 0 BEGIN
+        SET generic = 0
+        PATCH_IF (st BAND 1) BEGIN SPRINT text ~%bn%~ END ELSE BEGIN SPRINT text ~To %bn%~ END
+      END ELSE PATCH_IF (dt BAND 0x20) BEGIN
+        PATCH_IF (st BAND 1) BEGIN SPRINT text ~Cave or dungeon~ END ELSE BEGIN SPRINT text ~Down a level~ END
+      END ELSE BEGIN
+        PATCH_IF (st BAND 1) BEGIN SPRINT text ~Entrance~ END ELSE BEGIN SPRINT text ~Passage~ END
+      END
+      // an exit behind a secret door
+      READ_LONG 0xa8 dofs
+      READ_LONG 0xa4 dcnt
+      SET secret = 0
+      FOR (k = 0; k < dcnt; ++k) BEGIN
+        SET d = dofs + k * 0xc8
+        READ_LONG (d + 0x28) dfl
+        PATCH_IF (dfl BAND 0x80) BEGIN
+          READ_SHORT (d + 0x40) dx1 READ_SHORT (d + 0x42) dy1
+          READ_SHORT (d + 0x44) dx2 READ_SHORT (d + 0x46) dy2
+          PATCH_IF dx2 <= 0 BEGIN
+            READ_SHORT (d + 0x38) dx1 READ_SHORT (d + 0x3a) dy1
+            READ_SHORT (d + 0x3c) dx2 READ_SHORT (d + 0x3e) dy2
+          END
+          // the exit's centre lies on the door (with a small margin)
+          PATCH_IF dx2 > 0 AND cx >= dx1 - 40 AND cx <= dx2 + 40 AND cy >= dy1 - 40 AND cy <= dy2 + 40 BEGIN
+            SET secret = 1
+          END
+        END
+      END
+      PATCH_IF secret BEGIN SPRINT text ~Secret door: %text%~ END
+      // a second trigger to the same destination close by (a wide door, a road)
+      SET dup = 0
+      FOR (k = 0; k < ned; ++k) BEGIN
+        SET dx = $ed_x(~%k%~) - cx
+        SET dy = $ed_y(~%k%~) - cy
+        PATCH_IF (~%dst%~ STRING_EQUAL $ed_d(~%k%~)) AND dx * dx + dy * dy <= mm_same * mm_same BEGIN
+          SET dup = 1
+        END
+      END
+      SET $ed_x(~%ned%~) = cx
+      SET $ed_y(~%ned%~) = cy
+      SPRINT $ed_d(~%ned%~) ~%dst%~
+      SET ned += 1
+      PATCH_IF dup BEGIN
+        PATCH_IF mm_debug BEGIN PATCH_PRINT ~MM skip %SOURCE_RES% %cx%,%cy% "%text%" %dst% (same destination nearby)~ END
+      END ELSE BEGIN
+        LPF mm_add_note INT_VAR x = cx y = cy sametext = (1 - generic) mine_from = first_mine
+          STR_VAR color = ~green~ text info = EVAL ~%dst% %nm%~ END
+      END
+    END
+  END
+END
+
+// --- Secret doors ---------------------------------------------------------------
+DEFINE_PATCH_FUNCTION mm_secret_doors BEGIN
+  READ_LONG 0xa8 dofs
+  READ_LONG 0xa4 dcnt
+  FOR (i = 0; i < dcnt; ++i) BEGIN
+    SET e = dofs + i * 0xc8
+    READ_LONG (e + 0x28) fl
+    PATCH_IF (fl BAND 0x80) BEGIN
+      // the closed outline (a secret door is found closed); some doors have no open one
+      READ_SHORT (e + 0x40) x1 READ_SHORT (e + 0x42) y1
+      READ_SHORT (e + 0x44) x2 READ_SHORT (e + 0x46) y2
+      PATCH_IF x2 <= 0 BEGIN
+        READ_SHORT (e + 0x38) x1 READ_SHORT (e + 0x3a) y1
+        READ_SHORT (e + 0x3c) x2 READ_SHORT (e + 0x3e) y2
+      END
+      PATCH_IF x2 > 0 BEGIN
+        LPF mm_add_note INT_VAR x = (x1 + x2) / 2 y = (y1 + y2) / 2 sametext = 0
+          STR_VAR color = ~lightgray~ text = ~Secret door~ END
+      END
+    END
+  END
+END
+
+// --- Containers -----------------------------------------------------------------
+// mode 1: holds a quest item; 2: invisible cache with items;
+// 3: any container with items in an outdoor area that is not a city.
+DEFINE_PATCH_FUNCTION mm_containers INT_VAR mode = 0 BEGIN
+  READ_SHORT 0x48 st
+  READ_LONG 0x70 cofs
+  READ_SHORT 0x74 ccnt
+  READ_LONG 0x78 iofs
+  FOR (i = 0; i < ccnt; ++i) BEGIN
+    SET e = cofs + i * 0xc0
+    READ_SHORT (e + 0x24) cty
+    READ_LONG (e + 0x28) cfl
+    READ_LONG (e + 0x40) fi
+    READ_LONG (e + 0x44) ic
+    READ_SHORT (e + 0x38) x1 READ_SHORT (e + 0x3a) y1
+    READ_SHORT (e + 0x3c) x2 READ_SHORT (e + 0x3e) y2
+    SPRINT text ~~
+    // 0x20 = disabled (a gem socket, not a container)
+    PATCH_IF ic > 0 AND NOT (cfl BAND 0x20) BEGIN
+      PATCH_IF mode = 1 BEGIN
+        FOR (j = 0; j < ic; ++j) BEGIN
+          READ_ASCII (iofs + (fi + j) * 0x14) ir (8) NULL
+          LPF mm_item_info STR_VAR itm = EVAL ~%ir%~ RET iscrit iname END
+          PATCH_IF iscrit AND STRING_LENGTH ~%text%~ = 0 BEGIN
+            SPRINT text ~Quest item: %iname%~
+          END
+        END
+        SPRINT color ~violet~
+      END
+      PATCH_IF mode = 2 AND cty = 8 BEGIN
+        SPRINT text ~Hidden cache~
+        SPRINT color ~orange~
+      END
+      PATCH_IF mode = 3 AND (st BAND 1) AND NOT (st BAND 8) BEGIN
+        SPRINT text ~Treasure~
+        SPRINT color ~orange~
+      END
+    END
+    PATCH_IF STRING_LENGTH ~%text%~ > 0 BEGIN
+      // a pile can have no outline; then use its position
+      PATCH_IF x2 > 0 BEGIN
+        SET cx = (x1 + x2) / 2
+        SET cy = (y1 + y2) / 2
+      END ELSE BEGIN
+        READ_SHORT (e + 0x20) cx
+        READ_SHORT (e + 0x22) cy
+      END
+      PATCH_IF cx > 0 OR cy > 0 BEGIN
+        LPF mm_add_note INT_VAR x = cx y = cy sametext = 0 STR_VAR color text END
+      END
+    END
+  END
+END
+
+// --- Creatures ------------------------------------------------------------------
+// The marker text for one creature, or nothing.
+// mode 1: quest enemy; 2: joinable NPC; 3: merchant; 4: named NPC.
+DEFINE_PATCH_FUNCTION mm_creature_text INT_VAR mode = 0 STR_VAR cre = ~~ adlg = ~~ RET text color BEGIN
+  SPRINT text ~~
+  SPRINT color ~~
+  PATCH_IF VARIABLE_IS_SET $mm_cname(~%cre%~) BEGIN
+    SPRINT name $mm_cname(~%cre%~)
+    SET ea = $mm_cea(~%cre%~)
+    SPRINT dv $mm_cdv(~%cre%~)
+    SPRINT crit ~~
+    SPRINT dlg $mm_cdlg(~%cre%~)
+    TO_UPPER adlg
+    PATCH_IF STRING_LENGTH ~%adlg%~ > 0 AND NOT (~%adlg%~ STRING_EQUAL ~NONE~) BEGIN SPRINT dlg ~%adlg%~ END
+    SET unique = 0
+    PATCH_IF STRING_LENGTH ~%name%~ > 0 BEGIN
+      PATCH_IF $mm_ncount(~%name%~) <= 4 BEGIN SET unique = 1 END
+    END
+    PATCH_IF mode = 1 AND ea >= 200 BEGIN
+      SPRINT citems $mm_citems(~%cre%~)
+      LPF mm_first_quest_item STR_VAR items = EVAL ~%citems%~ RET crit END
+      PATCH_IF STRING_LENGTH ~%crit%~ > 0 BEGIN
+        SPRINT text ~%name% (carries %crit%)~
+      END ELSE PATCH_IF NOT VARIABLE_IS_SET $mm_generic(~%name%~) AND
+                        ((unique AND STRING_LENGTH ~%dlg%~ > 0) OR
+                         (STRING_LENGTH ~%dv%~ > 0 AND VARIABLE_IS_SET $mm_deadref(~%dv%~))) BEGIN
+        SPRINT text ~%name%~
+      END
+      SPRINT color ~red~
+    END
+    PATCH_IF mode = 2 AND VARIABLE_IS_SET $mm_joinable(~%dv%~) BEGIN
+      SPRINT text ~%name% (joinable)~
+      // Branwen starts as a "Statue": add the NPC's own name
+      INNER_PATCH_SAVE n1 ~%name%~ BEGIN REPLACE_TEXTUALLY ~[^A-Za-z]~ ~~ END
+      TO_LOWER n1
+      SPRINT n2 ~%dv%~
+      TO_LOWER n2
+      PATCH_IF NOT (~%n1%~ STRING_EQUAL ~%n2%~) BEGIN
+        INNER_PATCH_SAVE n2 ~%n2%~ BEGIN
+          READ_ASCII 0 c (1)
+          TO_UPPER c
+          WRITE_ASCIIE 0 ~%c%~
+        END
+        SPRINT text ~%name%: %n2% (joinable)~
+      END
+      SPRINT color ~darkblue~
+    END
+    PATCH_IF mode = 3 AND ea < 200 BEGIN
+      LPF mm_store_kind STR_VAR dlg RET kind END
+      PATCH_IF STRING_LENGTH ~%kind%~ > 0 BEGIN
+        SPRINT text ~%name% (%kind%)~
+        SPRINT color ~gray~
+      END
+    END
+    PATCH_IF mode = 4 AND ea < 200 AND unique AND STRING_LENGTH ~%dlg%~ > 0
+             AND NOT VARIABLE_IS_SET $mm_generic(~%name%~)
+             AND (~%mm_generic_names%~ STRING_CONTAINS_REGEXP ~|%name%|~) BEGIN
+      SPRINT text ~%name%~
+      SPRINT color ~blue~
+    END
+  END
+END
+
+// Creatures placed in the area, then creatures its area script creates and
+// NPCs the starting game file puts there. Joinable NPCs standing together get
+// one note ("Khalid and Jaheira (joinable)").
+DEFINE_PATCH_FUNCTION mm_actors INT_VAR mode = 0 BEGIN
+  SPRINT ar ~%SOURCE_RES%~
+  TO_UPPER ar
+  SET nc = 0
+  READ_LONG 0x54 aofs
+  READ_SHORT 0x58 acnt
+  FOR (i = 0; i < acnt; ++i) BEGIN
+    SET e = aofs + i * 0x110
+    READ_ASCII (e + 0x80) cre (8) NULL
+    TO_UPPER cre
+    READ_ASCII (e + 0x48) adlg (8) NULL
+    LPF mm_creature_text INT_VAR mode STR_VAR cre adlg RET text color END
+    PATCH_IF STRING_LENGTH ~%text%~ > 0 BEGIN
+      READ_SHORT (e + 0x20) $c_x(~%nc%~)
+      READ_SHORT (e + 0x22) $c_y(~%nc%~)
+      SPRINT $c_t(~%nc%~) ~%text%~
+      SPRINT $c_c(~%nc%~) ~%color%~
+      SPRINT $c_i(~%nc%~) ~%cre%~
+      SET nc += 1
+    END
+  END
+  PATCH_IF VARIABLE_IS_SET $mm_nsp(~%ar%~) BEGIN
+    SET nsp = $mm_nsp(~%ar%~)
+    FOR (i = 0; i < nsp; ++i) BEGIN
+      SPRINT cre $mm_sp_c(~%ar%~ ~%i%~)
+      LPF mm_creature_text INT_VAR mode STR_VAR cre RET text color END
+      PATCH_IF STRING_LENGTH ~%text%~ > 0 BEGIN
+        SET $c_x(~%nc%~) = $mm_sp_x(~%ar%~ ~%i%~)
+        SET $c_y(~%nc%~) = $mm_sp_y(~%ar%~ ~%i%~)
+        SPRINT $c_t(~%nc%~) ~%text%~
+        SPRINT $c_c(~%nc%~) ~%color%~
+        SPRINT $c_i(~%nc%~) ~%cre% (spawned)~
+        SET nc += 1
+      END
+    END
+  END
+  FOR (i = 0; i < nc; ++i) BEGIN
+    SET $c_done(~%i%~) = 0
+  END
+  FOR (i = 0; i < nc; ++i) BEGIN
+    PATCH_IF $c_done(~%i%~) = 0 BEGIN
+      SET x = $c_x(~%i%~)
+      SET y = $c_y(~%i%~)
+      SPRINT text $c_t(~%i%~)
+      SPRINT color $c_c(~%i%~)
+      SPRINT info $c_i(~%i%~)
+      PATCH_IF mode = 2 BEGIN
+        INNER_PATCH_SAVE names ~%text%~ BEGIN REPLACE_TEXTUALLY ~ (joinable)$~ ~~ END
+        FOR (j = i + 1; j < nc; ++j) BEGIN
+          SET dx = $c_x(~%j%~) - x
+          SET dy = $c_y(~%j%~) - y
+          PATCH_IF $c_done(~%j%~) = 0 AND dx * dx + dy * dy <= mm_near * mm_near BEGIN
+            SET $c_done(~%j%~) = 1
+            SPRINT t2 $c_t(~%j%~)
+            INNER_PATCH_SAVE t2 ~%t2%~ BEGIN REPLACE_TEXTUALLY ~ (joinable)$~ ~~ END
+            SPRINT names ~%names% and %t2%~
+          END
+        END
+        SPRINT text ~%names% (joinable)~
+      END
+      LPF mm_add_note INT_VAR x y sametext = 0 STR_VAR color text info END
+    END
+  END
+END

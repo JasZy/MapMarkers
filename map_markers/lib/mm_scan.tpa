@@ -1,0 +1,340 @@
+// One pass over the whole game, before any component patches an area:
+// area names, building names for indoor areas, creature facts.
+// Nothing is written: every COPY_EXISTING here changes nothing.
+
+// One more place the item (variable first) turns up in.
+DEFINE_PATCH_MACRO mm_count_item BEGIN
+  TO_UPPER first
+  PATCH_IF VARIABLE_IS_SET $mm_iuse(~%first%~) BEGIN
+    SET $mm_iuse(~%first%~) = $mm_iuse(~%first%~) + 1
+  END ELSE BEGIN
+    SET $mm_iuse(~%first%~) = 1
+  END
+END
+
+// Remember a creature's facts once (variable cre); a macro, so the arrays it
+// sets stay global.
+DEFINE_PATCH_MACRO mm_record_cre BEGIN
+  PATCH_IF NOT VARIABLE_IS_SET $mm_cseen(~%cre%~) AND FILE_EXISTS_IN_GAME ~%cre%.cre~ BEGIN
+    SET $mm_cseen(~%cre%~) = 1
+    LPF mm_read_cre STR_VAR cre RET name ea dv dlg items END
+    SPRINT $mm_cname(~%cre%~) ~%name%~
+    SET $mm_cea(~%cre%~) = ea
+    SPRINT $mm_cdv(~%cre%~) ~%dv%~
+    SPRINT $mm_cdlg(~%cre%~) ~%dlg%~
+    SPRINT $mm_citems(~%cre%~) ~%items%~
+    PATCH_IF STRING_LENGTH ~%name%~ > 0 BEGIN
+      PATCH_IF VARIABLE_IS_SET $mm_ncount(~%name%~) BEGIN
+        SET $mm_ncount(~%name%~) = $mm_ncount(~%name%~) + 1
+      END ELSE BEGIN
+        SET $mm_ncount(~%name%~) = 1
+      END
+    END
+  END
+  // count the places each item turns up in: every placement of the creature
+  // (sixteen winter wolves carry sixteen pelts)
+  PATCH_IF VARIABLE_IS_SET $mm_citems(~%cre%~) BEGIN
+    SPRINT rest $mm_citems(~%cre%~)
+    WHILE STRING_LENGTH ~%rest%~ > 0 BEGIN
+      INNER_PATCH_SAVE first ~%rest%~ BEGIN REPLACE_TEXTUALLY ~^\([^ ]*\) .*$~ ~\1~ END
+      INNER_PATCH_SAVE rest ~%rest%~ BEGIN REPLACE_TEXTUALLY ~^[^ ]* ~ ~~ END
+      LPM mm_count_item
+    END
+  END
+END
+
+// --- World map names (outdoor areas) ---------------------------------------
+COPY_EXISTING ~worldmap.wmp~ ~override~
+  READ_LONG 0x0c wofs
+  READ_LONG (wofs + 0x20) acnt
+  READ_LONG (wofs + 0x24) aofs
+  FOR (i = 0; i < acnt; ++i) BEGIN
+    SET e = aofs + i * 0xf0
+    READ_ASCII e res (8) NULL
+    TO_UPPER res
+    READ_LONG (e + 0x40) sr
+    PATCH_IF sr > 0 BEGIN
+      GET_STRREF sr t
+      PATCH_IF STRING_LENGTH ~%t%~ > 0 BEGIN
+        SPRINT $mm_wname(~%res%~) ~%t%~
+      END
+    END
+  END
+BUT_ONLY
+
+// --- Joinable NPCs: their death variables ------------------------------------
+COPY_EXISTING ~pdialog.2da~ ~override~
+  COUNT_2DA_ROWS 4 rows
+  FOR (r = 0; r < rows; ++r) BEGIN
+    READ_2DA_ENTRY r 0 4 dv
+    TO_UPPER dv
+    SET $mm_joinable(~%dv%~) = 1
+  END
+BUT_ONLY
+
+// --- Dialogs: items a dialog checks for or takes (quest items), and creatures
+// whose death a dialog checks (quest enemies) --------------------------------------
+COPY_EXISTING_REGEXP GLOB ~^.*\.DLG$~ ~override~
+  REPLACE_EVALUATE CASE_INSENSITIVE
+    ~\(PartyHasItem(\|PartyHasItemIdentified(\|TakePartyItem(\|TakePartyItemNum(\|TakePartyItemAll(\|DestroyPartyItem(\|TakeItemReplace("[^"]*",\)"\([A-Za-z0-9_#-]+\)"~
+  BEGIN
+    SPRINT k ~%MATCH2%~
+    TO_UPPER k
+    SET $mm_qitem(~%k%~) = 1
+  END ~%MATCH0%~
+  REPLACE_EVALUATE CASE_INSENSITIVE ~Dead("\([A-Za-z0-9_# -]+\)")~ BEGIN
+    SPRINT k ~%MATCH1%~
+    TO_UPPER k
+    SET $mm_deadref(~%k%~) = 1
+  END ~%MATCH0%~
+BUT_ONLY
+
+// --- Stores: what they sell is no quest item -----------------------------------
+COPY_EXISTING_REGEXP GLOB ~^.*\.STO$~ ~override~
+  READ_ASCII 0 sig (4)
+  PATCH_IF ~%sig%~ STRING_EQUAL ~STOR~ BEGIN
+    READ_LONG 0x34 sofs
+    READ_LONG 0x38 scnt
+    FOR (i = 0; i < scnt; ++i) BEGIN
+      READ_ASCII (sofs + i * 0x1c) si (8) NULL
+      TO_UPPER si
+      SET $mm_stocked(~%si%~) = 1
+    END
+  END
+BUT_ONLY
+
+// --- Areas ---------------------------------------------------------------------
+OUTER_SET mm_nlinks = 0
+OUTER_SET mm_nareas = 0
+COPY_EXISTING_REGEXP GLOB ~^\(AR[0-9][0-9][0-9][0-9]\|OH[0-9A-Z]+\)\.ARE$~ ~override~
+  SPRINT ar ~%SOURCE_RES%~
+  TO_UPPER ar
+  SPRINT $mm_area(~%mm_nareas%~) ~%ar%~
+  SET mm_nareas += 1
+  READ_SHORT 0x48 atype
+  SET $mm_type(~%ar%~) = atype
+
+  // Info points with a short text (a building's label, not a description)
+  SET nip = 0
+  READ_LONG 0x5c rofs
+  READ_SHORT 0x5a rcnt
+  FOR (i = 0; i < rcnt; ++i) BEGIN
+    SET e = rofs + i * 0xc4
+    READ_SHORT (e + 0x20) ty
+    READ_LONG (e + 0x64) info
+    PATCH_IF ty = 1 AND info > 0 BEGIN
+      GET_STRREF info t
+      PATCH_IF STRING_LENGTH ~%t%~ > 0 AND STRING_LENGTH ~%t%~ <= 40 AND
+               (~%t%~ STRING_CONTAINS_REGEXP ~[.:!?]~) BEGIN
+        READ_ASCII e nm (32) NULL
+        READ_SHORT (e + 0x22) x1 READ_SHORT (e + 0x24) y1
+        READ_SHORT (e + 0x26) x2 READ_SHORT (e + 0x28) y2
+        SET $ip_x(~%nip%~) = (x1 + x2) / 2
+        SET $ip_y(~%nip%~) = (y1 + y2) / 2
+        SPRINT $ip_t(~%nip%~) ~%t%~
+        SET nip += 1
+        // "Info0116" labels the door to AR0116
+        PATCH_IF (~%nm%~ STRING_MATCHES_REGEXP ~^[^0-9]*[0-9][0-9][0-9][0-9].*$~) = 0 BEGIN
+          INNER_PATCH_SAVE dig ~%nm%~ BEGIN
+            REPLACE_TEXTUALLY ~^[^0-9]*\([0-9][0-9][0-9][0-9]\).*$~ ~\1~
+          END
+          PATCH_IF NOT VARIABLE_IS_SET $mm_bn1(~AR%dig%~) BEGIN
+            SPRINT $mm_bn1(~AR%dig%~) ~%t%~
+          END
+        END
+      END
+    END
+  END
+
+  // Exits: remember the links, and name an indoor destination from the
+  // nearest building label or map note outside its door.
+  READ_LONG 0xc4 nofs
+  READ_LONG 0xc8 ncnt
+  FOR (i = 0; i < rcnt; ++i) BEGIN
+    SET e = rofs + i * 0xc4
+    READ_SHORT (e + 0x20) ty
+    READ_ASCII (e + 0x38) dst (8) NULL
+    TO_UPPER dst
+    PATCH_IF ty = 2 AND STRING_LENGTH ~%dst%~ > 0 AND NOT (~%dst%~ STRING_EQUAL ~%ar%~) BEGIN
+      SPRINT $mm_ls(~%mm_nlinks%~) ~%ar%~
+      SPRINT $mm_ld(~%mm_nlinks%~) ~%dst%~
+      SET mm_nlinks += 1
+      PATCH_IF VARIABLE_IS_SET $mm_inall(~%dst%~) BEGIN
+        SET $mm_inall(~%dst%~) = $mm_inall(~%dst%~) + 1
+      END ELSE BEGIN
+        SET $mm_inall(~%dst%~) = 1
+      END
+      PATCH_IF (atype BAND 1) BEGIN
+        // how many outdoor exits lead in (the sewers: many manholes)
+        PATCH_IF VARIABLE_IS_SET $mm_inl(~%dst%~) BEGIN
+          SET $mm_inl(~%dst%~) = $mm_inl(~%dst%~) + 1
+        END ELSE BEGIN
+          SET $mm_inl(~%dst%~) = 1
+        END
+        READ_SHORT (e + 0x22) x1 READ_SHORT (e + 0x24) y1
+        READ_SHORT (e + 0x26) x2 READ_SHORT (e + 0x28) y2
+        SET cx = (x1 + x2) / 2
+        SET cy = (y1 + y2) / 2
+        // a label close to the door; not a sign naming this area itself
+        // ("Gullykin Village" in Gullykin)
+        SPRINT own ~~
+        PATCH_IF VARIABLE_IS_SET $mm_wname(~%ar%~) BEGIN SPRINT own $mm_wname(~%ar%~) END
+        SET best = 200 * 200 + 1
+        FOR (k = 0; k < nip; ++k) BEGIN
+          SET dx = $ip_x(~%k%~) - cx
+          SET dy = $ip_y(~%k%~) - cy
+          SPRINT ipt $ip_t(~%k%~)
+          SET ownsign = 0
+          PATCH_IF STRING_LENGTH ~%own%~ > 0 BEGIN
+            PATCH_IF (~%ipt%~ STRING_CONTAINS_REGEXP ~%own%~) = 0 BEGIN SET ownsign = 1 END
+          END
+          PATCH_IF NOT ownsign AND dx * dx + dy * dy < best BEGIN
+            SET best = dx * dx + dy * dy
+            SPRINT $mm_bn2(~%dst%~) $ip_t(~%k%~)
+          END
+        END
+        SET best = 300 * 300 + 1
+        FOR (k = 0; k < ncnt; ++k) BEGIN
+          SET n = nofs + k * 0x34
+          READ_SHORT n nx READ_SHORT (n + 2) ny
+          READ_LONG (n + 4) sr READ_SHORT (n + 8) loc
+          SET dx = nx - cx
+          SET dy = ny - cy
+          PATCH_IF loc = 1 AND dx * dx + dy * dy < best BEGIN
+            SET best = dx * dx + dy * dy
+            GET_STRREF sr t
+            SPRINT $mm_bn3(~%dst%~) ~%t%~
+          END
+        END
+      END
+    END
+  END
+
+  // Items lying in containers
+  READ_LONG 0x70 cofs
+  READ_SHORT 0x74 ccnt
+  READ_LONG 0x78 iofs
+  FOR (i = 0; i < ccnt; ++i) BEGIN
+    READ_LONG (cofs + i * 0xc0 + 0x40) fi
+    READ_LONG (cofs + i * 0xc0 + 0x44) ic
+    FOR (j = 0; j < ic; ++j) BEGIN
+      READ_ASCII (iofs + (fi + j) * 0x14) first (8) NULL
+      LPM mm_count_item
+    END
+  END
+
+  // Creatures placed in the area
+  READ_LONG 0x54 aofs
+  READ_SHORT 0x58 acnt
+  FOR (i = 0; i < acnt; ++i) BEGIN
+    SET e = aofs + i * 0x110
+    READ_ASCII (e + 0x80) cre (8) NULL
+    TO_UPPER cre
+    SET $mm_inare(~%ar% %cre%~) = 1
+    LPM mm_record_cre
+    // A name placed twice in one area is a generic character ("Halfling
+    // Woman", "Smith"); a real character is placed once per area.
+    PATCH_IF VARIABLE_IS_SET $mm_cname(~%cre%~) BEGIN
+      SPRINT name $mm_cname(~%cre%~)
+      PATCH_IF STRING_LENGTH ~%name%~ > 0 BEGIN
+        PATCH_IF VARIABLE_IS_SET $mm_placed(~%ar% %name%~) BEGIN
+          SET $mm_generic(~%name%~) = 1
+        END
+        SET $mm_placed(~%ar% %name%~) = 1
+      END
+    END
+  END
+
+  // Creatures the area script creates at a fixed point:
+  // CreateCreature("KHALID",[1234.567],14), CreateCreatureImpassable(...), ...
+  // Each creature once per area, and not when the area already places it.
+  SET nsp = 0
+  READ_ASCII 0x94 ascr (8) NULL
+  PATCH_IF STRING_LENGTH ~%ascr%~ > 0 BEGIN
+    PATCH_IF FILE_EXISTS_IN_GAME ~%ascr%.bcs~ BEGIN
+      INNER_PATCH_FILE ~%ascr%.bcs~ BEGIN
+        DECOMPILE_BCS_TO_BAF
+        REPLACE_EVALUATE CASE_INSENSITIVE
+          ~CreateCreature[A-Za-z]*("\([^"]+\)",\[\([0-9]+\)\.\([0-9]+\)\]~
+        BEGIN
+          SPRINT c ~%MATCH1%~
+          TO_UPPER c
+          PATCH_IF NOT VARIABLE_IS_SET $mm_inare(~%ar% %c%~) BEGIN
+            SET $mm_inare(~%ar% %c%~) = 1
+            SPRINT $mm_sp_c(~%ar%~ ~%nsp%~) ~%c%~
+            SET $mm_sp_x(~%ar%~ ~%nsp%~) = MATCH2
+            SET $mm_sp_y(~%ar%~ ~%nsp%~) = MATCH3
+            SET nsp += 1
+          END
+        END ~%MATCH0%~
+      END
+    END
+  END
+  SET $mm_nsp(~%ar%~) = nsp
+  FOR (i = 0; i < nsp; ++i) BEGIN
+    SPRINT cre $mm_sp_c(~%ar%~ ~%i%~)
+    LPM mm_record_cre
+  END
+BUT_ONLY
+
+// --- NPCs waiting to join: the starting game file lists them with their area
+// and position (Khalid and Jaheira at the Friendly Arm Inn, Garrick in
+// Beregost); they are in no area file and no script. ---------------------------
+COPY_EXISTING ~baldur.gam~ ~override~
+  READ_LONG 0x30 nofs
+  READ_LONG 0x34 ncnt
+  FOR (g = 0; g < ncnt; ++g) BEGIN
+    SET e = nofs + g * 0x160
+    READ_ASCII (e + 0x0c) cre (8) NULL
+    TO_UPPER cre
+    READ_ASCII (e + 0x18) a (8) NULL
+    TO_UPPER a
+    READ_SHORT (e + 0x20) gx
+    READ_SHORT (e + 0x22) gy
+    PATCH_IF STRING_LENGTH ~%a%~ > 0 AND NOT VARIABLE_IS_SET $mm_inare(~%a% %cre%~) BEGIN
+      SET $mm_inare(~%a% %cre%~) = 1
+      SET n = 0
+      PATCH_IF VARIABLE_IS_SET $mm_nsp(~%a%~) BEGIN SET n = $mm_nsp(~%a%~) END
+      SPRINT $mm_sp_c(~%a%~ ~%n%~) ~%cre%~
+      SET $mm_sp_x(~%a%~ ~%n%~) = gx
+      SET $mm_sp_y(~%a%~ ~%n%~) = gy
+      SET $mm_nsp(~%a%~) = n + 1
+      LPM mm_record_cre
+    END
+  END
+BUT_ONLY
+
+// --- Building names: label on the door, else label or note nearby -------------
+OUTER_FOR (i = 0; i < mm_nareas; ++i) BEGIN
+  OUTER_SPRINT a $mm_area(~%i%~)
+  // A label near the door only names an area with one or two doors outside;
+  // the sewers have twenty manholes, one of them next to a poultry shop.
+  OUTER_SET few = 1
+  ACTION_IF VARIABLE_IS_SET $mm_inl(~%a%~) BEGIN
+    ACTION_IF $mm_inl(~%a%~) > 2 BEGIN OUTER_SET few = 0 END
+  END
+  ACTION_IF VARIABLE_IS_SET $mm_fixname(~%a%~) BEGIN
+    OUTER_SPRINT $mm_bname(~%a%~) $mm_fixname(~%a%~)
+  END ELSE ACTION_IF VARIABLE_IS_SET $mm_bn1(~%a%~) BEGIN
+    OUTER_SPRINT $mm_bname(~%a%~) $mm_bn1(~%a%~)
+  END ELSE ACTION_IF few AND VARIABLE_IS_SET $mm_bn2(~%a%~) BEGIN
+    OUTER_SPRINT $mm_bname(~%a%~) $mm_bn2(~%a%~)
+  END ELSE ACTION_IF few AND VARIABLE_IS_SET $mm_bn3(~%a%~) BEGIN
+    OUTER_SPRINT $mm_bname(~%a%~) $mm_bn3(~%a%~)
+  END
+END
+// An unnamed indoor area takes the name of the indoor area it is reached from
+// (the upper floors of an inn), unless it has many ways in (the sewers).
+OUTER_FOR (round = 0; round < 4; ++round) BEGIN
+  OUTER_FOR (i = 0; i < mm_nlinks; ++i) BEGIN
+    OUTER_SPRINT s $mm_ls(~%i%~)
+    OUTER_SPRINT d $mm_ld(~%i%~)
+    ACTION_IF VARIABLE_IS_SET $mm_type(~%s%~) AND VARIABLE_IS_SET $mm_type(~%d%~) BEGIN
+      ACTION_IF NOT ($mm_type(~%s%~) BAND 1) AND NOT ($mm_type(~%d%~) BAND 1) AND
+                VARIABLE_IS_SET $mm_bname(~%s%~) AND NOT VARIABLE_IS_SET $mm_bname(~%d%~) AND
+                $mm_inall(~%d%~) <= 3 BEGIN
+        OUTER_SPRINT $mm_bname(~%d%~) $mm_bname(~%s%~)
+      END
+    END
+  END
+END
