@@ -1,6 +1,6 @@
 BACKUP ~map_markers/backup~
 AUTHOR ~BGEE_Player~
-VERSION ~0.2~
+VERSION ~0.1~
 README ~map_markers/readme-map_markers.txt~
 
 // Map Markers: adds area map notes for exits, quest items and enemies,

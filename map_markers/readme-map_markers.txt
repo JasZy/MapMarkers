@@ -1,4 +1,4 @@
-Map Markers 0.2
+Map Markers 0.1
 ===============
 
 For Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition
@@ -77,7 +77,8 @@ Settings
 --------
 
 The top of map_markers/setup-map_markers.tp2 has a few settings: how close
-two notes may be, areas to leave alone (BG2's tutorial), names for areas the
+two notes may be, what an item must be worth to count as treasure, areas to
+leave alone (BG2's tutorial), names for areas the
 game data cannot name (Baldur's Gate's districts and sewers), and names that
 are a job rather than a person ("Town Crier"), which get no Named NPC marker.
 
