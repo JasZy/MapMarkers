@@ -1,7 +1,8 @@
 Map Markers 0.2
 ===============
 
-For Baldur's Gate: Enhanced Edition.
+For Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition
+(Shadows of Amn, Throne of Bhaal and the Enhanced Edition characters' quests).
 
 Map Markers adds notes to the area maps, so you can see where things are:
 exits, quest items, quest enemies, hidden caches, treasure, joinable NPCs,
@@ -60,15 +61,20 @@ Please note
   dialog asks the party for it or takes it, unless a store sells it or it
   turns up in more than three places (wolf pelts, bandit scalps).
 
+* Language: the names of places, people and items come from the game, in
+  the language you install the mod in. The mod's own words ("Exit to",
+  "Hidden cache", "joinable") are English. The notes go into the language
+  WeiDU installs to: if you play in a different language than the one you
+  chose for your mods, the notes show up empty.
+
 
 Settings
 --------
 
 The top of map_markers/setup-map_markers.tp2 has a few settings: how close
-two notes may be, names for areas the game data cannot name (the city districts
-and the sewers),
-and names that are a job rather than a person ("Town Crier"), which get no
-Named NPC marker.
+two notes may be, areas to leave alone (BG2's tutorial), names for areas the
+game data cannot name (Baldur's Gate's districts and sewers), and names that
+are a job rather than a person ("Town Crier"), which get no Named NPC marker.
 
 
 Uninstalling

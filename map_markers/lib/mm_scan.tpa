@@ -23,6 +23,18 @@ DEFINE_PATCH_MACRO mm_record_cre BEGIN
     SPRINT $mm_cdv(~%cre%~) ~%dv%~
     SPRINT $mm_cdlg(~%cre%~) ~%dlg%~
     SPRINT $mm_citems(~%cre%~) ~%items%~
+    // the name of a joinable NPC: a creature whose death variable holds its
+    // name (IMOEN2 "Imoen", HEXXAT "Hexxat"; not BRANWEN "Statue")
+    PATCH_IF STRING_LENGTH ~%name%~ > 0 AND VARIABLE_IS_SET $mm_joinable(~%dv%~) BEGIN
+      INNER_PATCH_SAVE n4 ~%name%~ BEGIN
+        REPLACE_TEXTUALLY ~[^A-Za-z]~ ~~
+        REPLACE_TEXTUALLY ~^\(....\).*$~ ~\1~
+      END
+      TO_UPPER n4
+      PATCH_IF STRING_LENGTH ~%n4%~ >= 3 AND (~%dv%~ STRING_CONTAINS_REGEXP ~%n4%~) = 0 BEGIN
+        SET $mm_jname(~%name%~) = 1
+      END
+    END
     PATCH_IF STRING_LENGTH ~%name%~ > 0 BEGIN
       PATCH_IF VARIABLE_IS_SET $mm_ncount(~%name%~) BEGIN
         SET $mm_ncount(~%name%~) = $mm_ncount(~%name%~) + 1
@@ -44,19 +56,25 @@ DEFINE_PATCH_MACRO mm_record_cre BEGIN
 END
 
 // --- World map names (outdoor areas) ---------------------------------------
-COPY_EXISTING ~worldmap.wmp~ ~override~
-  READ_LONG 0x0c wofs
-  READ_LONG (wofs + 0x20) acnt
-  READ_LONG (wofs + 0x24) aofs
-  FOR (i = 0; i < acnt; ++i) BEGIN
-    SET e = aofs + i * 0xf0
-    READ_ASCII e res (8) NULL
-    TO_UPPER res
-    READ_LONG (e + 0x40) sr
-    PATCH_IF sr > 0 BEGIN
-      GET_STRREF sr t
-      PATCH_IF STRING_LENGTH ~%t%~ > 0 BEGIN
-        SPRINT $mm_wname(~%res%~) ~%t%~
+// Every map of every world map file (BG2 keeps Throne of Bhaal's in WORLDM25);
+// the first name found for an area wins.
+COPY_EXISTING_REGEXP GLOB ~^WORLDM[A-Z0-9]*\.WMP$~ ~override~
+  READ_LONG 0x08 mcnt
+  READ_LONG 0x0c mofs
+  FOR (m = 0; m < mcnt; ++m) BEGIN
+    SET wofs = mofs + m * 0xb8
+    READ_LONG (wofs + 0x20) acnt
+    READ_LONG (wofs + 0x24) aofs
+    FOR (i = 0; i < acnt; ++i) BEGIN
+      SET e = aofs + i * 0xf0
+      READ_ASCII e res (8) NULL
+      TO_UPPER res
+      READ_LONG (e + 0x40) sr
+      PATCH_IF sr > 0 AND NOT VARIABLE_IS_SET $mm_wname(~%res%~) BEGIN
+        GET_STRREF sr t
+        PATCH_IF STRING_LENGTH ~%t%~ > 0 BEGIN
+          SPRINT $mm_wname(~%res%~) ~%t%~
+        END
       END
     END
   END

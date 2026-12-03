@@ -1,6 +1,6 @@
 BACKUP ~map_markers/backup~
 AUTHOR ~BGEE_Player~
-VERSION ~0.1~
+VERSION ~0.2~
 README ~map_markers/readme-map_markers.txt~
 
 // Map Markers: adds area map notes for exits, quest items and enemies,
@@ -17,9 +17,17 @@ ALWAYS
   OUTER_SET mm_near = 150   // skip a marker when any note is this close (pixels)
   OUTER_SET mm_same = 600   // skip a marker when a note with the same text is this close
   OUTER_SET mm_debug = 0    // 1: list every marker added or skipped in the install log
+  // Areas to leave alone (a regexp): BG2's tutorial, a copy of Irenicus's
+  // dungeon with its own Imoen, Jaheira and Minsc.
+  OUTER_SPRINT mm_skip ~~
+  ACTION_IF GAME_IS ~bg2ee~ BEGIN
+    OUTER_SPRINT mm_skip ~AR001[5-8]~
+  END
   // Names for areas the game data cannot name: the world map has no name for
   // the city districts, and nothing names the sewers. Exits to them read
-  // "Exit to NW Baldur's Gate", "To West Sewers".
+  // "Exit to NW Baldur's Gate", "To West Sewers". Throne of Bhaal and Athkatla
+  // need none: the world map names them all.
+  ACTION_IF GAME_IS ~bgee~ BEGIN
   OUTER_SPRINT $mm_fixname(~AR0100~) ~NW Baldur's Gate~
   OUTER_SPRINT $mm_fixname(~AR0200~) ~North Baldur's Gate~
   OUTER_SPRINT $mm_fixname(~AR0300~) ~NE Baldur's Gate~
@@ -36,9 +44,10 @@ ALWAYS
   OUTER_SPRINT $mm_fixname(~AR0226~) ~East Sewers~
   OUTER_SPRINT $mm_fixname(~AR0112~) ~The Undercellar~
   OUTER_SPRINT $mm_fixname(~AR0611~) ~Iron Throne (Cellar)~
+  END
   // Names that are a job or a description, not a person: no "Named NPC" marker.
   // (Names placed twice in one area, like "Halfling Woman", are skipped anyway.)
-  OUTER_SPRINT mm_generic_names ~|Town Crier|Drunk|Gardener|Butler|Old Man|Woman|Waiter|Warrior|Traveler|Serving Wench|Cult Enforcer|Cult Wizard|Thayan Wizard|Smuggler|Tourist|Ghost|Gatekeeper|Gatewarden|Doomsayer|Chanter|~
+  OUTER_SPRINT mm_generic_names ~|Town Crier|Drunk|Gardener|Butler|Old Man|Woman|Waiter|Warrior|Traveler|Serving Wench|Cult Enforcer|Cult Wizard|Thayan Wizard|Smuggler|Tourist|Ghost|Gatekeeper|Gatewarden|Doomsayer|Chanter|Soldier|Priest|Cook|Clerk|Druid|Doorman|Receptionist|Historian|Mugger|Gladiator|Executioner|Goon|Tavern Wench|Tavern Drunk|Drunken Sailor|Slave Boy|Slave Girl|Slave Woman|Sleeping Man|Sleeping Woman|Homeless Woman|Cowherd|Hawker|Circus Worker|Circus Performer|Female Thrall|Thrall Fighter|Messenger Guard|Announcer|~
 
   INCLUDE ~map_markers/lib/mm_lib.tpa~
   ACTION_IF NOT VARIABLE_IS_SET mm_scanned BEGIN
@@ -51,35 +60,35 @@ END
 
 BEGIN ~Exits (green): every door, stair and cave entrance to another area, named after where it leads~
 DESIGNATED 0
-REQUIRE_PREDICATE GAME_IS ~bgee~ ~This mod is made for Baldur's Gate: Enhanced Edition.~
+REQUIRE_PREDICATE GAME_IS ~bgee bg2ee~ ~This mod is made for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition.~
 COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
   LPF mm_exits END
 BUT_ONLY
 
 BEGIN ~Secret doors (light gray)~
 DESIGNATED 10
-REQUIRE_PREDICATE GAME_IS ~bgee~ ~This mod is made for Baldur's Gate: Enhanced Edition.~
+REQUIRE_PREDICATE GAME_IS ~bgee bg2ee~ ~This mod is made for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition.~
 COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
   LPF mm_secret_doors END
 BUT_ONLY
 
 BEGIN ~Quest items in containers (violet): an item a quest asks for, with its name~
 DESIGNATED 20
-REQUIRE_PREDICATE GAME_IS ~bgee~ ~This mod is made for Baldur's Gate: Enhanced Edition.~
+REQUIRE_PREDICATE GAME_IS ~bgee bg2ee~ ~This mod is made for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition.~
 COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
   LPF mm_containers INT_VAR mode = 1 END
 BUT_ONLY
 
 BEGIN ~Hidden caches (orange): invisible containers with items, the kind you only find by searching~
 DESIGNATED 30
-REQUIRE_PREDICATE GAME_IS ~bgee~ ~This mod is made for Baldur's Gate: Enhanced Edition.~
+REQUIRE_PREDICATE GAME_IS ~bgee bg2ee~ ~This mod is made for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition.~
 COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
   LPF mm_containers INT_VAR mode = 2 END
 BUT_ONLY
 
 BEGIN ~Treasure in the wilderness (orange): containers with items in outdoor areas outside towns~
 DESIGNATED 40
-REQUIRE_PREDICATE GAME_IS ~bgee~ ~This mod is made for Baldur's Gate: Enhanced Edition.~
+REQUIRE_PREDICATE GAME_IS ~bgee bg2ee~ ~This mod is made for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition.~
 COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
   LPF mm_containers INT_VAR mode = 3 END
 BUT_ONLY
@@ -88,28 +97,28 @@ BUT_ONLY
 
 BEGIN ~Quest enemies (red): hostile creatures that carry a quest item, or whose death a quest checks. Note: a marker shows where the creature starts; creatures move around, and some only appear later in the story but are marked from the start~
 DESIGNATED 50
-REQUIRE_PREDICATE GAME_IS ~bgee~ ~This mod is made for Baldur's Gate: Enhanced Edition.~
+REQUIRE_PREDICATE GAME_IS ~bgee bg2ee~ ~This mod is made for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition.~
 COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
   LPF mm_actors INT_VAR mode = 1 END
 BUT_ONLY
 
 BEGIN ~Joinable NPCs (dark blue): where each NPC who can join the party waits. Note: a marker shows where the NPC starts; NPCs walk around, and some only appear later in the story but are marked from the start~
 DESIGNATED 60
-REQUIRE_PREDICATE GAME_IS ~bgee~ ~This mod is made for Baldur's Gate: Enhanced Edition.~
+REQUIRE_PREDICATE GAME_IS ~bgee bg2ee~ ~This mod is made for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition.~
 COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
   LPF mm_actors INT_VAR mode = 2 END
 BUT_ONLY
 
 BEGIN ~Merchants, temples and inns (gray): NPCs who sell, heal or rent rooms. Note: a marker shows where the NPC starts; NPCs walk around, and some only appear later in the story but are marked from the start~
 DESIGNATED 70
-REQUIRE_PREDICATE GAME_IS ~bgee~ ~This mod is made for Baldur's Gate: Enhanced Edition.~
+REQUIRE_PREDICATE GAME_IS ~bgee bg2ee~ ~This mod is made for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition.~
 COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
   LPF mm_actors INT_VAR mode = 3 END
 BUT_ONLY
 
 BEGIN ~Named NPCs (blue): characters with a name of their own and something to say. Note: a marker shows where the NPC starts; NPCs walk around, and some (like Elminster) only appear later in the story but are marked from the start~
 DESIGNATED 80
-REQUIRE_PREDICATE GAME_IS ~bgee~ ~This mod is made for Baldur's Gate: Enhanced Edition.~
+REQUIRE_PREDICATE GAME_IS ~bgee bg2ee~ ~This mod is made for Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition.~
 COPY_EXISTING_REGEXP GLOB ~^\(%mm_areas%\)\.ARE$~ ~override~
   LPF mm_actors INT_VAR mode = 4 END
 BUT_ONLY

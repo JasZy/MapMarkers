@@ -115,6 +115,13 @@ BEGIN
   READ_LONG 0xc8 ncnt
   SET skip = 0
   SPRINT why ~~
+  // an area left alone (BG2's tutorial)
+  PATCH_IF STRING_LENGTH ~%mm_skip%~ > 0 BEGIN
+    PATCH_IF (~%SOURCE_RES%~ STRING_MATCHES_REGEXP ~%mm_skip%~) = 0 BEGIN
+      SET skip = 1
+      SPRINT why ~area left alone~
+    END
+  END
   FOR (k = 0; k < ncnt AND k < mine_from AND skip = 0; ++k) BEGIN
     SET n = nofs + k * 0x34
     READ_SHORT n nx
@@ -371,12 +378,12 @@ DEFINE_PATCH_FUNCTION mm_creature_text INT_VAR mode = 0 STR_VAR cre = ~~ adlg = 
     END
     PATCH_IF mode = 2 AND VARIABLE_IS_SET $mm_joinable(~%dv%~) BEGIN
       SPRINT text ~%name% (joinable)~
-      // Branwen starts as a "Statue": add the NPC's own name
-      INNER_PATCH_SAVE n1 ~%name%~ BEGIN REPLACE_TEXTUALLY ~[^A-Za-z]~ ~~ END
-      TO_LOWER n1
-      SPRINT n2 ~%dv%~
-      TO_LOWER n2
-      PATCH_IF NOT (~%n1%~ STRING_EQUAL ~%n2%~) BEGIN
+      // Branwen starts as a "Statue", Wilson as a "Grizzly Bear": a name that
+      // is no joinable NPC's gets the NPC's own, from the death variable.
+      // ("Imoen" with variable IMOEN2 is a joinable NPC's name, and keeps it.)
+      PATCH_IF NOT VARIABLE_IS_SET $mm_jname(~%name%~) BEGIN
+        SPRINT n2 ~%dv%~
+        TO_LOWER n2
         INNER_PATCH_SAVE n2 ~%n2%~ BEGIN
           READ_ASCII 0 c (1)
           TO_UPPER c
@@ -453,6 +460,8 @@ DEFINE_PATCH_FUNCTION mm_actors INT_VAR mode = 0 BEGIN
       SPRINT info $c_i(~%i%~)
       PATCH_IF mode = 2 BEGIN
         INNER_PATCH_SAVE names ~%text%~ BEGIN REPLACE_TEXTUALLY ~ (joinable)$~ ~~ END
+        SPRINT seen ~|%names%|~
+        SET nn = 1
         FOR (j = i + 1; j < nc; ++j) BEGIN
           SET dx = $c_x(~%j%~) - x
           SET dy = $c_y(~%j%~) - y
@@ -460,9 +469,15 @@ DEFINE_PATCH_FUNCTION mm_actors INT_VAR mode = 0 BEGIN
             SET $c_done(~%j%~) = 1
             SPRINT t2 $c_t(~%j%~)
             INNER_PATCH_SAVE t2 ~%t2%~ BEGIN REPLACE_TEXTUALLY ~ (joinable)$~ ~~ END
-            SPRINT names ~%names% and %t2%~
+            PATCH_IF (~%seen%~ STRING_CONTAINS_REGEXP ~|%t2%|~) != 0 BEGIN
+              SPRINT names ~%names% and %t2%~
+              SPRINT seen ~%seen%%t2%|~
+              SET nn += 1
+            END
           END
         END
+        // the whole party gathered in one spot (Throne of Bhaal's pocket plane)
+        PATCH_IF nn > 4 BEGIN SPRINT names ~Companions~ END
         SPRINT text ~%names% (joinable)~
       END
       LPF mm_add_note INT_VAR x y sametext = 0 STR_VAR color text info END
