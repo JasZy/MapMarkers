@@ -102,6 +102,78 @@ DEFINE_PATCH_FUNCTION mm_store_kind STR_VAR dlg = ~~ RET kind BEGIN
   END
 END
 
+// The kind of place a store kind makes: "Shop", "Inn"; "Home" for no store.
+DEFINE_PATCH_FUNCTION mm_place_word STR_VAR kind = ~~ RET place BEGIN
+  SPRINT place ~Home~
+  PATCH_IF ~%kind%~ STRING_EQUAL ~shop~ BEGIN SPRINT place ~Shop~ END
+  PATCH_IF ~%kind%~ STRING_EQUAL ~tavern~ BEGIN SPRINT place ~Tavern~ END
+  PATCH_IF ~%kind%~ STRING_EQUAL ~inn~ BEGIN SPRINT place ~Inn~ END
+  PATCH_IF ~%kind%~ STRING_EQUAL ~temple~ BEGIN SPRINT place ~Temple~ END
+END
+
+// A name for an unlabelled building (area a), from the characters with a
+// name of their own and something to say who are placed in it:
+// - one: "Arkion's Home", or "Maltz's Shop" when they run a store;
+// - two: "Laerta and Louise's Home", or the shopkeeper's shop when one of
+//   the two runs a store and the other doesn't;
+// - none, or more than two: nothing.
+DEFINE_PATCH_FUNCTION mm_home_name STR_VAR a = ~~ RET hn BEGIN
+  SPRINT hn ~~
+  SPRINT who ~~
+  SPRINT whodlg ~~
+  SPRINT who2 ~~
+  SPRINT whodlg2 ~~
+  SET many = 0
+  SET nr = $mm_nres(~%a%~)
+  FOR (i = 0; i < nr; ++i) BEGIN
+    SPRINT cre $mm_res(~%a%~ ~%i%~)
+    SPRINT name $mm_cname(~%cre%~)
+    SPRINT dv $mm_cdv(~%cre%~)
+    SPRINT dlg $mm_cdlg(~%cre%~)
+    SET ok = 0
+    PATCH_IF STRING_LENGTH ~%name%~ > 0 AND STRING_LENGTH ~%dlg%~ > 0 AND $mm_cea(~%cre%~) < 200 BEGIN
+      PATCH_IF $mm_ncount(~%name%~) <= 4 AND NOT VARIABLE_IS_SET $mm_generic(~%name%~)
+               AND (~%mm_generic_names%~ STRING_CONTAINS_REGEXP ~|%name%|~) BEGIN
+        SET ok = 1
+        PATCH_IF STRING_LENGTH ~%dv%~ > 0 BEGIN
+          PATCH_IF VARIABLE_IS_SET $mm_joinable(~%dv%~) BEGIN SET ok = 0 END
+        END
+      END
+    END
+    PATCH_IF ok BEGIN
+      PATCH_IF STRING_LENGTH ~%who%~ = 0 BEGIN
+        SPRINT who ~%name%~
+        SPRINT whodlg ~%dlg%~
+      END ELSE PATCH_IF ~%who%~ STRING_EQUAL ~%name%~ BEGIN
+        // the same character placed twice
+      END ELSE PATCH_IF STRING_LENGTH ~%who2%~ = 0 BEGIN
+        SPRINT who2 ~%name%~
+        SPRINT whodlg2 ~%dlg%~
+      END ELSE PATCH_IF NOT (~%who2%~ STRING_EQUAL ~%name%~) BEGIN
+        SET many = 1
+      END
+    END
+  END
+  PATCH_IF STRING_LENGTH ~%who%~ > 0 AND NOT many BEGIN
+    LPF mm_store_kind STR_VAR dlg = EVAL ~%whodlg%~ RET kind END
+    LPF mm_place_word STR_VAR kind RET place END
+    PATCH_IF STRING_LENGTH ~%who2%~ = 0 BEGIN
+      SPRINT hn ~%who%'s %place%~
+    END ELSE BEGIN
+      LPF mm_store_kind STR_VAR dlg = EVAL ~%whodlg2%~ RET kind2 = kind END
+      LPF mm_place_word STR_VAR kind = EVAL ~%kind2%~ RET place2 = place END
+      PATCH_IF ~%place%~ STRING_EQUAL ~Home~ AND ~%place2%~ STRING_EQUAL ~Home~ BEGIN
+        SPRINT hn ~%who% and %who2%'s Home~
+      END ELSE PATCH_IF ~%place2%~ STRING_EQUAL ~Home~ BEGIN
+        SPRINT hn ~%who%'s %place%~
+      END ELSE PATCH_IF ~%place%~ STRING_EQUAL ~Home~ BEGIN
+        SPRINT hn ~%who2%'s %place2%~
+      END
+      // two who both run a store: no name
+    END
+  END
+END
+
 // Markers come in three groups: 1 passages (exits, secret doors), 2 items
 // (quest items, caches, treasure), 3 creatures (enemies, NPCs, merchants).
 // A note only crowds out notes of its own group: an exit and an innkeeper
@@ -195,6 +267,21 @@ DEFINE_PATCH_FUNCTION mm_exits BEGIN
   READ_SHORT 0x48 st
   READ_LONG 0xc8 first_mine
   SET ned = 0
+  // the area's size in pixels, from the first overlay of its WED
+  SET aw = 0
+  SET ah = 0
+  PATCH_IF FILE_EXISTS_IN_GAME ~%ar%.wed~ BEGIN
+    INNER_PATCH_FILE ~%ar%.wed~ BEGIN
+      READ_ASCII 0 sig (4)
+      PATCH_IF ~%sig%~ STRING_EQUAL ~WED ~ BEGIN
+        READ_LONG 0x10 oofs
+        READ_SHORT oofs tw
+        READ_SHORT (oofs + 2) th
+        SET aw = tw * 64
+        SET ah = th * 64
+      END
+    END
+  END
   SPRINT srcbn ~~
   PATCH_IF VARIABLE_IS_SET $mm_bname(~%ar%~) BEGIN SPRINT srcbn $mm_bname(~%ar%~) END
   READ_LONG 0x5c rofs
@@ -213,6 +300,15 @@ DEFINE_PATCH_FUNCTION mm_exits BEGIN
       READ_SHORT (e + 0x26) x2 READ_SHORT (e + 0x28) y2
       SET cx = (x1 + x2) / 2
       SET cy = (y1 + y2) / 2
+      // an exit along the map's edge (a thin strip, like BG_Travel's): keep
+      // the marker off the border, where the area map cuts it off, and below
+      // the World Map button at the top
+      PATCH_IF aw > 0 AND ah > 0 BEGIN
+        PATCH_IF cx < mm_edge BEGIN SET cx = mm_edge END
+        PATCH_IF cx > aw - mm_edge BEGIN SET cx = aw - mm_edge END
+        PATCH_IF cy < mm_edge_top BEGIN SET cy = mm_edge_top END
+        PATCH_IF cy > ah - mm_edge BEGIN SET cy = ah - mm_edge END
+      END
       SET dt = 1
       PATCH_IF VARIABLE_IS_SET $mm_type(~%dst%~) BEGIN SET dt = $mm_type(~%dst%~) END
       SPRINT wn ~~

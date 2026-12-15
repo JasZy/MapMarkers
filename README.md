@@ -40,6 +40,7 @@ When two markers of the same group would land on the same spot, the one higher i
 
 - **NPCs and creatures:** a marker shows where they start. They walk around, so you may find them somewhere else. Some characters only appear later in the story (Elminster, for example), but their marker is there from the start of the game.
 - **Saved games:** a save keeps its own copy of every area you have already visited, and that copy doesn't get the new markers. Areas you haven't been to yet show them, and a new game shows them everywhere.
+- **Building names:** a door is named after the label the game puts on the building. A house with no label is named after the named characters who live there: one ("Arkion's Home", or "Maltz's Shop" when they sell things) or two ("Laerta and Louise's Home"). A house with nobody like that, or with more than two, stays "Entrance".
 - **Quest items and quest enemies** come from the dialogs: an item counts when a dialog asks the party for it or takes it, unless a store sells it or it turns up in more than three places (wolf pelts, bandit scalps).
 - **Language:** names of places, people and items come from the game, in the language you install the mod in. The mod's own words ("Exit to", "Hidden cache", "joinable") are English. The notes go into the language WeiDU installs to: if you play in another language than the one you chose for your mods, the notes show up empty.
 

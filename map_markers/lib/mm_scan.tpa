@@ -244,12 +244,18 @@ COPY_EXISTING_REGEXP GLOB ~^\(AR[0-9][0-9][0-9][0-9]\|OH[0-9A-Z]+\)\.ARE$~ ~over
   // Creatures placed in the area
   READ_LONG 0x54 aofs
   READ_SHORT 0x58 acnt
+  SET nres = 0
   FOR (i = 0; i < acnt; ++i) BEGIN
     SET e = aofs + i * 0x110
     READ_ASCII (e + 0x80) cre (8) NULL
     TO_UPPER cre
     SET $mm_inare(~%ar% %cre%~) = 1
     LPM mm_record_cre
+    // who lives indoors here, to name a house after ("Arkion's Home")
+    PATCH_IF NOT (atype BAND 1) AND VARIABLE_IS_SET $mm_cname(~%cre%~) BEGIN
+      SPRINT $mm_res(~%ar%~ ~%nres%~) ~%cre%~
+      SET nres += 1
+    END
     // A name placed twice in one area is a generic character ("Halfling
     // Woman", "Smith"); a real character is placed once per area.
     PATCH_IF VARIABLE_IS_SET $mm_cname(~%cre%~) BEGIN
@@ -262,6 +268,7 @@ COPY_EXISTING_REGEXP GLOB ~^\(AR[0-9][0-9][0-9][0-9]\|OH[0-9A-Z]+\)\.ARE$~ ~over
       END
     END
   END
+  SET $mm_nres(~%ar%~) = nres
 
   // Creatures the area script creates at a fixed point:
   // CreateCreature("KHALID",[1234.567],14), CreateCreatureImpassable(...), ...
@@ -339,6 +346,15 @@ OUTER_FOR (i = 0; i < mm_nareas; ++i) BEGIN
     OUTER_SPRINT $mm_bname(~%a%~) $mm_bn2(~%a%~)
   END ELSE ACTION_IF few AND VARIABLE_IS_SET $mm_bn3(~%a%~) BEGIN
     OUTER_SPRINT $mm_bname(~%a%~) $mm_bn3(~%a%~)
+  END ELSE ACTION_IF few AND VARIABLE_IS_SET $mm_inl(~%a%~) AND VARIABLE_IS_SET $mm_nres(~%a%~) BEGIN
+    // a house with no label, entered from the street: named after the one
+    // character who lives there ("Arkion's Home", "Maltz's Shop")
+    OUTER_PATCH ~~ BEGIN
+      LPF mm_home_name STR_VAR a RET hn END
+    END
+    ACTION_IF STRING_LENGTH ~%hn%~ > 0 BEGIN
+      OUTER_SPRINT $mm_bname(~%a%~) ~%hn%~
+    END
   END
 END
 // An unnamed indoor area takes the name of the indoor area it is reached from
