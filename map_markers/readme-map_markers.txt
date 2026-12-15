@@ -1,4 +1,4 @@
-Map Markers 0.1
+Map Markers 0.2
 ===============
 
 For Baldur's Gate: Enhanced Edition and Baldur's Gate II: Enhanced Edition
