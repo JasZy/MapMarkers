@@ -55,6 +55,16 @@ Please note
   the story (Elminster, for example), but their marker is there from the
   start of the game.
 
+* Building names: a door is named after the label the game puts on the
+  building. A house with no label is named after the named characters who
+  live there: one ("Arkion's Home", or "Maltz's Shop" when they sell things)
+  or two ("Laerta and Louise's Home"). Upper floors take the ground floor's
+  name. A house with nobody like that, or with more than two, says
+  "Entrance".
+
+* Exits along the map's edge: their markers stay a little inside the map,
+  and below the World Map button at the top, so the area map shows them.
+
 * Saved games: a save keeps its own copy of every area you have already
   visited, and that copy does not get the new markers. Areas you have not
   been to yet show them. A new game shows them everywhere.
@@ -77,10 +87,11 @@ Settings
 --------
 
 The top of map_markers/setup-map_markers.tp2 has a few settings: how close
-two notes may be, what an item must be worth to count as treasure, areas to
-leave alone (BG2's tutorial), names for areas the
-game data cannot name (Baldur's Gate's districts and sewers), and names that
-are a job rather than a person ("Town Crier"), which get no Named NPC marker.
+two notes may be, how far exit markers stay from the map's edges, what an
+item must be worth to count as treasure, areas to leave alone (BG2's
+tutorial), names for areas the game data cannot name (Baldur's Gate's
+districts and sewers), and names that are a job rather than a person
+("Town Crier"), which get no Named NPC marker.
 
 
 Uninstalling
