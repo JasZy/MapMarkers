@@ -18,6 +18,7 @@ ALWAYS
   OUTER_SPRINT mm_areas ~AR[0-9][0-9][0-9][0-9]\|OH[0-9A-Z]+~
   OUTER_SET mm_near = 150   // skip a marker when a note of its group is this close (pixels)
   OUTER_SET mm_same = 600   // skip a marker when a note with the same text is this close
+  OUTER_SET mm_join_max = 4 // people standing together share one marker, up to this many names
   OUTER_SET mm_edge = 100      // keep exit markers this far from the map's edges (pixels)
   OUTER_SET mm_edge_top = 250  // ... and this far from the top, below the World Map button
   OUTER_SET mm_treasure_min = 50  // a "Treasure" container holds an item (not gold) worth this much

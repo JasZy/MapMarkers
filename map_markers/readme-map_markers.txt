@@ -27,7 +27,7 @@ run setup-map_markers.exe. It asks a question for each kind of marker:
   Quest items in containers     an item a quest asks for:
   (violet)                      "Quest item: Joseph's Greenstone Ring"
   Hidden caches (orange)        invisible containers you only find by
-                                searching
+                                searching: "Treasure"
   Treasure in the wilderness    containers in outdoor areas outside towns
   (orange)                      that hold something of value: an item
                                 worth 50 gold or more, not just coins
@@ -45,6 +45,11 @@ same group close by; the game's own labels and notes from other mods count
 as passages unless their color says otherwise. So an innkeeper standing next
 to an exit gets a marker, but an innkeeper gets one marker, not two. Within
 a group, the order above decides which one wins a shared spot.
+
+Markers of Map Markers' own that land together share one note: names that
+start the same are combined ("Voice of the East/West/South/North"), and
+people standing together are listed in one marker ("Laerta, Louise"), up to
+four names. The game's own labels and other mods' notes are never changed.
 
 
 Please note
@@ -78,7 +83,7 @@ Please note
 
 * Language: the names of places, people and items come from the game, in
   the language you install the mod in. The mod's own words ("Exit to",
-  "Hidden cache", "joinable") are English. The notes go into the language
+  "Treasure", "joinable") are English. The notes go into the language
   WeiDU installs to: if you play in a different language than the one you
   chose for your mods, the notes show up empty.
 

@@ -168,6 +168,8 @@ COPY_EXISTING_REGEXP GLOB ~^\(AR[0-9][0-9][0-9][0-9]\|OH[0-9A-Z]+\)\.ARE$~ ~over
   // nearest building label or map note outside its door.
   READ_LONG 0xc4 nofs
   READ_LONG 0xc8 ncnt
+  // notes from here on are Map Markers' own, and may be merged into
+  SET $mm_onotes(~%ar%~) = ncnt
   FOR (i = 0; i < rcnt; ++i) BEGIN
     SET e = rofs + i * 0xc4
     READ_SHORT (e + 0x20) ty
@@ -189,6 +191,9 @@ COPY_EXISTING_REGEXP GLOB ~^\(AR[0-9][0-9][0-9][0-9]\|OH[0-9A-Z]+\)\.ARE$~ ~over
         END ELSE BEGIN
           SET $mm_inl(~%dst%~) = 1
         END
+        // a door from a real street: outdoors with day and night (not the
+        // library floor in Candlekeep that is flagged outdoor for its balcony)
+        PATCH_IF (atype BAND 2) BEGIN SET $mm_instr(~%dst%~) = 1 END
         READ_SHORT (e + 0x22) x1 READ_SHORT (e + 0x24) y1
         READ_SHORT (e + 0x26) x2 READ_SHORT (e + 0x28) y2
         SET cx = (x1 + x2) / 2
@@ -346,9 +351,9 @@ OUTER_FOR (i = 0; i < mm_nareas; ++i) BEGIN
     OUTER_SPRINT $mm_bname(~%a%~) $mm_bn2(~%a%~)
   END ELSE ACTION_IF few AND VARIABLE_IS_SET $mm_bn3(~%a%~) BEGIN
     OUTER_SPRINT $mm_bname(~%a%~) $mm_bn3(~%a%~)
-  END ELSE ACTION_IF few AND VARIABLE_IS_SET $mm_inl(~%a%~) AND VARIABLE_IS_SET $mm_nres(~%a%~) BEGIN
-    // a house with no label, entered from the street: named after the one
-    // character who lives there ("Arkion's Home", "Maltz's Shop")
+  END ELSE ACTION_IF few AND VARIABLE_IS_SET $mm_instr(~%a%~) AND VARIABLE_IS_SET $mm_nres(~%a%~) BEGIN
+    // a house with no label, entered from the street: named after the one or two
+    // characters who live there ("Arkion's Home", "Maltz's Shop")
     OUTER_PATCH ~~ BEGIN
       LPF mm_home_name STR_VAR a RET hn END
     END

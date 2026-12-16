@@ -199,8 +199,58 @@ DEFINE_PATCH_FUNCTION mm_note_group INT_VAR col = 0 STR_VAR t = ~~ RET group BEG
   END
 END
 
+// The text for one note that stands for two nearby notes of a group, or
+// nothing when they don't go together:
+// - one holds the other: the longer ("Bork (inn)" over "Bork");
+// - the same first words: "Voice of the East" and "Voice of the West" make
+//   "Voice of the East/West", and "Voice of the North" then adds "/North".
+// The first words must be 4 characters or more ("Sailor", "Quest item:";
+// not "Sir" or "To").
+// - people = 1 (creature markers): any other two names are joined,
+//   "Laerta, Louise", up to mm_join_max names in one note.
+DEFINE_PATCH_FUNCTION mm_merge_text INT_VAR people = 0 STR_VAR old = ~~ new = ~~ RET merged BEGIN
+  SPRINT merged ~~
+  PATCH_IF INDEX (CASE_INSENSITIVE EXACT_MATCH ~%new%~ ~%old%~) >= 0 BEGIN
+    SPRINT merged ~%old%~
+  END ELSE PATCH_IF INDEX (CASE_INSENSITIVE EXACT_MATCH ~%old%~ ~%new%~) >= 0 BEGIN
+    SPRINT merged ~%new%~
+  END ELSE BEGIN
+    // the longest run of whole words both texts start with
+    SET best = 0
+    SET p = INDEX (EXACT_MATCH ~ ~ ~%old%~)
+    WHILE p >= 0 BEGIN
+      INNER_PATCH_SAVE pre ~%old%~ BEGIN DELETE_BYTES (p + 1) (BUFFER_LENGTH - p - 1) END
+      PATCH_IF INDEX (CASE_INSENSITIVE EXACT_MATCH ~%pre%~ ~%new%~) = 0 BEGIN SET best = p + 1 END
+      SET p = INDEX (EXACT_MATCH ~ ~ ~%old%~ (p + 1))
+    END
+    PATCH_IF best >= 5 AND best < STRING_LENGTH ~%new%~ AND best < STRING_LENGTH ~%old%~ BEGIN
+      INNER_PATCH_SAVE told ~%old%~ BEGIN DELETE_BYTES 0 best END
+      INNER_PATCH_SAVE tnew ~%new%~ BEGIN DELETE_BYTES 0 best END
+      PATCH_IF INDEX (CASE_INSENSITIVE EXACT_MATCH ~/%tnew%/~ ~/%told%/~) >= 0 BEGIN
+        SPRINT merged ~%old%~
+      END ELSE BEGIN
+        SPRINT merged ~%old%/%tnew%~
+      END
+    END ELSE PATCH_IF people BEGIN
+      // names in the note so far: one more than its ", "
+      SET names = 1
+      SET p = INDEX (EXACT_MATCH ~, ~ ~%old%~)
+      WHILE p >= 0 BEGIN
+        SET names += 1
+        SET p = INDEX (EXACT_MATCH ~, ~ ~%old%~ (p + 2))
+      END
+      PATCH_IF names < mm_join_max BEGIN
+        SPRINT merged ~%old%, %new%~
+      END
+    END
+  END
+END
+
 // Add a map note, unless a note of the same group is already close by (any
-// text), or a note with the same text is a little further away.
+// text), or a note with the same text is a little further away. A note
+// blocked by one Map Markers added is merged into it when the two go
+// together (mm_merge_text); the game's own notes and other mods' are never
+// changed.
 // sametext = 0: don't apply the same-text rule (generic texts like "Entrance").
 // mine_from: notes from this index on were added by the current component,
 // and don't block (two exits side by side lead to different places).
@@ -213,6 +263,11 @@ BEGIN
   SET skip = 0
   SPRINT why ~~
   LPF mm_color_group STR_VAR color RET mygroup = group END
+  // notes before this index were in the area before Map Markers
+  SPRINT ar ~%SOURCE_RES%~
+  TO_UPPER ar
+  SET onotes = ncnt
+  PATCH_IF VARIABLE_IS_SET $mm_onotes(~%ar%~) BEGIN SET onotes = $mm_onotes(~%ar%~) END
   // an area left alone (BG2's tutorial)
   PATCH_IF STRING_LENGTH ~%mm_skip%~ > 0 BEGIN
     PATCH_IF (~%SOURCE_RES%~ STRING_MATCHES_REGEXP ~%mm_skip%~) = 0 BEGIN
@@ -236,6 +291,16 @@ BEGIN
     PATCH_IF d2 <= mm_near * mm_near AND group = mygroup BEGIN
       SET skip = 1
       SPRINT why ~near "%t%"~
+      // a note of Map Markers' own: one note for both, when they go together
+      PATCH_IF k >= onotes AND loc = 1 AND STRING_LENGTH ~%t%~ > 0 BEGIN
+        LPF mm_merge_text INT_VAR people = (mygroup = 3)
+          STR_VAR old = EVAL ~%t%~ new = EVAL ~%text%~ RET merged END
+        PATCH_IF STRING_LENGTH ~%merged%~ > 0 AND NOT (~%merged%~ STRING_EQUAL ~%t%~) BEGIN
+          SET msr = RESOLVE_STR_REF (~%merged%~)
+          WRITE_LONG (n + 4) msr
+          SPRINT why ~merged: "%t%" becomes "%merged%"~
+        END
+      END
     END ELSE PATCH_IF sametext AND d2 <= mm_same * mm_same AND (~%t%~ STRING_EQUAL_CASE ~%text%~) BEGIN
       SET skip = 1
       SPRINT why ~same text nearby~
@@ -463,7 +528,7 @@ DEFINE_PATCH_FUNCTION mm_containers INT_VAR mode = 0 BEGIN
         SPRINT color ~violet~
       END
       PATCH_IF mode = 2 AND cty = 8 BEGIN
-        SPRINT text ~Hidden cache~
+        SPRINT text ~Treasure~
         SPRINT color ~orange~
       END
       PATCH_IF mode = 3 AND (st BAND 1) AND NOT (st BAND 8) BEGIN
